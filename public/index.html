@@ -129,7 +129,7 @@ async function load(){
     :'<p class="mut">No suspected sandwiches in the current trending-pool window. That is a real result — try scanning a hot, low-liquidity pool above.</p>';
   document.querySelector('#pools tbody').innerHTML=d.pools.map(p=>p.error
     ?`<tr><td>${esc(p.name||'')}</td><td colspan="7" class="mut">${esc(p.error)}</td></tr>`
-    :`<tr><td><b>${esc(p.name)}</b><br><span class="mono mut">${esc(short(String(p.address)))}</span></td>
+    :`<tr><td><b>${esc(p.name)}</b><br><span class="mono mut">${esc(short(String(p.address)))}</span> <span class="mut small">${esc(p.origin||'')}</span></td>
       <td><span class="badge ${esc(p.grade.grade)}">${esc(p.grade.grade)}</span></td>
       <td>${p.summary.eventCount} (${p.summary.highConfCount} high)</td>
       <td>${p.summary.eventsPer100Buys.toFixed(1)}</td>

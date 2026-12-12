@@ -48,6 +48,7 @@ async function scanPool(pool) {
   return {
     address: addr,
     name: a.name || addr.slice(0, 8),
+    origin: pool.origin || 'lookup',
     reserveUsd: Number(a.reserve_in_usd || 0),
     volume24hUsd: Number(a.volume_usd?.h24 || 0),
     summary, grade: toxicityGrade(summary),
@@ -64,13 +65,29 @@ async function scanTrending(limit = KEY ? 10 : 6) {
   return scanPending;
 }
 async function doScanTrending(limit) {
-  const d = await fetchJson('/networks/solana/trending_pools?page=1&include=base_token,dex');
-  const pools = (d.data || []).slice(0, limit);
+  // Sandwich activity concentrates in hot, low-liquidity pools: scan both
+  // trending pools and newly created pools, deduped by address.
+  const [trend, fresh] = await Promise.all([
+    fetchJson('/networks/solana/trending_pools?page=1&include=base_token,dex'),
+    fetchJson('/networks/solana/new_pools?page=1&include=base_token,dex').catch(() => ({ data: [] })),
+  ]);
+  const half = Math.ceil(limit / 2);
+  const seen = new Set();
+  const pools = [];
+  for (const [list, origin, take] of [[trend.data, 'trending', half], [fresh.data, 'new', limit - half]]) {
+    let added = 0;
+    for (const p of list || []) {
+      if (added >= take) break;
+      const addr = poolAddr(p.id);
+      if (seen.has(addr)) continue;
+      seen.add(addr); pools.push({ ...p, origin }); added++;
+    }
+  }
   const results = [];
   for (const p of pools) {           // sequential: respect rate limits
     await new Promise(r => setTimeout(r, 350));
     try { results.push(await scanPool(p)); }
-    catch (err) { results.push({ address: poolAddr(p.id), name: p.attributes?.name, error: String(err.message || err) }); }
+    catch (err) { results.push({ address: poolAddr(p.id), name: p.attributes?.name, origin: p.origin, error: String(err.message || err) }); }
   }
   const confW = { high: 3, medium: 2, low: 1 };
   const events = results.flatMap(r => r.events || [])
@@ -113,7 +130,7 @@ async function scanAddress(addr) {
 const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json' };
 const json = (res, code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(obj)); };
 
-const server = http.createServer(async (req, res) => {
+async function handler(req, res) {
   const url = new URL(req.url, `http://${req.headers.host}`);
   try {
     if (url.pathname === '/api/scan') return json(res, 200, await scanTrending());
@@ -137,6 +154,10 @@ const server = http.createServer(async (req, res) => {
   } catch (err) {
     json(res, 502, { error: String(err.message || err) });
   }
-});
+}
+export default handler;   // Vercel serverless entry (api/index.js)
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+  http.createServer(handler).listen(PORT, () =>
+    console.log(`SandwichScope on http://localhost:${PORT} | data: ${SOURCE}`));
+}
 
-server.listen(PORT, () => console.log(`SandwichScope on http://localhost:${PORT} | data: ${SOURCE}`));
