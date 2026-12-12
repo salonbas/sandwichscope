@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SandwichScope — Solana MEV / sandwich detector</title>
+<style>
+  :root{--bg:#0b0f14;--card:#121922;--line:#1f2a38;--txt:#e6edf3;--mut:#8b9bab;--red:#f43f5e;--amber:#f59e0b;--green:#2dd4bf;--blue:#38bdf8}
+  *{box-sizing:border-box} body{margin:0;background:var(--bg);color:var(--txt);font:15px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif}
+  .wrap{max-width:1080px;margin:0 auto;padding:28px 18px 60px}
+  h1{font-size:30px;margin:0} h1 .scope{color:var(--red)}
+  .sub{color:var(--mut);max-width:760px}
+  .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:22px 0}
+  .stat,.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px}
+  .stat b{font-size:24px;display:block} .stat span{color:var(--mut);font-size:13px}
+  h2{font-size:19px;margin:30px 0 12px}
+  table{width:100%;border-collapse:collapse;font-size:14px}
+  th,td{text-align:left;padding:9px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{color:var(--mut);font-weight:600}
+  a{color:var(--blue);text-decoration:none} a:hover{text-decoration:underline}
+  .mono{font-family:ui-monospace,Menlo,monospace;font-size:12.5px;word-break:break-all}
+  .badge{display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;font-weight:700}
+  .TOXIC{background:#3b0a16;color:var(--red)} .RISKY{background:#3a2703;color:var(--amber)}
+  .WATCH{background:#0b2b33;color:var(--blue)} .CLEAN{background:#06302a;color:var(--green)}
+  .high{color:var(--red);font-weight:700}.medium{color:var(--amber);font-weight:700}.low{color:var(--mut);font-weight:700}
+  .event{border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:12px;background:var(--card)}
+  .flow{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+  .step{background:#0d141d;border:1px solid var(--line);border-radius:10px;padding:8px 12px;font-size:13.5px}
+  .arrow{color:var(--mut)}
+  input,button{font:inherit;border-radius:10px;border:1px solid var(--line);background:#0d141d;color:var(--txt);padding:10px 14px}
+  input{min-width:min(480px,100%)} button{background:var(--red);border-color:var(--red);color:#fff;font-weight:700;cursor:pointer}
+  .row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+  .mut{color:var(--mut)} .small{font-size:13px}
+  footer{margin-top:44px;color:var(--mut);font-size:13px;border-top:1px solid var(--line);padding-top:16px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Sandwich<span class="scope">Scope</span></h1>
+  <p class="sub">Live toxic-flow monitor for Solana DEX pools. We scan recent pool trades for suspected
+  sandwich patterns — <b>attacker buy → victim buy → attacker sell</b> — quantify the extraction, and rank
+  repeat extractors. Every figure links to a verifiable Solana transaction.</p>
+  <p class="mut small" id="meta">Scanning trending Solana pools…</p>
+
+  <div class="stats">
+    <div class="stat"><b id="s-pools">–</b><span>pools scanned</span></div>
+    <div class="stat"><b id="s-trades">–</b><span>trades analyzed</span></div>
+    <div class="stat"><b id="s-events">–</b><span>suspected sandwiches</span></div>
+    <div class="stat"><b id="s-extracted">–</b><span>extracted (profitable events)</span></div>
+  </div>
+
+  <h2>Check a pool or token</h2>
+  <div class="row">
+    <input id="addr" placeholder="Paste a Solana pool address or token mint">
+    <button id="check">Scan</button>
+    <span class="mut small" id="check-status"></span>
+  </div>
+  <div id="check-result" style="margin-top:14px"></div>
+
+  <h2>Suspected sandwich feed <span class="mut small">(trending pools, latest window)</span></h2>
+  <div id="feed"><p class="mut">Loading…</p></div>
+
+  <h2>Pool toxicity</h2>
+  <div class="card" style="overflow-x:auto"><table id="pools">
+    <thead><tr><th>Pool</th><th>Grade</th><th>Events</th><th>Per 100 buys</th><th>Extracted</th><th>bps of volume</th><th>Reserve</th><th>Window</th></tr></thead>
+    <tbody></tbody></table></div>
+
+  <h2>Repeat extractors</h2>
+  <div class="card" style="overflow-x:auto"><table id="attackers">
+    <thead><tr><th>Wallet</th><th>Events</th><th>Profit (profitable)</th><th>Victim volume</th></tr></thead>
+    <tbody></tbody></table></div>
+
+  <h2>Pre-trade MEV risk estimate</h2>
+  <div class="card">
+    <div class="row">
+      <label>Pool reserve (USD) <input id="est-reserve" type="number" value="80000" style="min-width:140px"></label>
+      <label>Your trade (USD) <input id="est-trade" type="number" value="1000" style="min-width:120px"></label>
+      <button id="est-btn">Estimate</button>
+    </div>
+    <p id="est-out" class="small"></p>
+    <p class="mut small">Constant-product impact vs. the quote side of the pool (reserve ÷ 2).
+    Suggested max slippage = impact + buffer. Bigger impact = more worth frontrunning.</p>
+  </div>
+
+  <footer>
+    <p><b>Methodology.</b> An event = same wallet buys, ≥1 other wallet buys, then the first wallet sells
+    85–115% of the base-token amount within 15 seconds. Confidence rises with tighter timing, smaller slot
+    gap, and realized profit. This is a heuristic: fast scalping/arbitrage can look similar, so events are
+    labelled <i>suspected</i> and every tx is linked for verification. Victim overpay is estimated against the
+    frontrun fill price.</p>
+    <p>Data by CoinGecko API · Solana onchain DEX data · Built for Long Tail: CoinGecko API Hackathon on Solana (Trading &amp; Financial Markets).</p>
+  </footer>
+</div>
+<script>
+const $=id=>document.getElementById(id);
+const usd=n=>'$'+Number(n).toLocaleString(undefined,{maximumFractionDigits:2});
+const short=a=>a.slice(0,6)+'…'+a.slice(-4);
+const txLink=h=>`<a class="mono" href="https://solscan.io/tx/${h}" target="_blank" rel="noopener">${short(h)}</a>`;
+const ago=ts=>{const s=Math.max(0,Math.floor(Date.now()/1000-ts));return s<60?s+'s ago':Math.floor(s/60)+'m ago'};
+
+function eventCard(e){
+  return `<div class="event">
+    <div class="row" style="justify-content:space-between">
+      <b>${e.poolName||''}</b>
+      <span class="${e.confidence}">${e.confidence} confidence</span>
+      <span class="mut small">${ago(e.startTs)} · ${e.dtSec}s · +${e.slotDiff} slots</span>
+    </div>
+    <div class="flow">
+      <span class="step">🥪 Frontrun buy ${usd(e.attackerBuyUsd)}<br>${txLink(e.buyTx)}</span><span class="arrow">→</span>
+      <span class="step">Victim buy${e.victimCount>1?'s':''} ×${e.victimCount} · ${usd(e.victimVolUsd)}<br>${e.victims.slice(0,2).map(v=>txLink(v.tx)).join(' ')}</span><span class="arrow">→</span>
+      <span class="step">Backrun sell ${usd(e.attackerSellUsd)}<br>${txLink(e.sellTx)}</span>
+    </div>
+    <div class="small">Attacker <span class="mono">${short(e.attacker)}</span> ·
+      profit <b style="color:${e.profitUsd>0?'var(--red)':'var(--mut)'}">${usd(e.profitUsd)}</b> ·
+      est. victim overpay ${usd(e.victimOverpayUsd)}</div>
+  </div>`;
+}
+
+async function load(){
+  const r=await fetch('/api/scan'); const d=await r.json();
+  if(d.error){$('feed').innerHTML='<p class="mut">'+d.error+'</p>';return}
+  $('meta').textContent=`Source: ${d.source} · scanned ${new Date(d.scannedAt).toLocaleTimeString()} · refreshes every 60s`;
+  $('s-pools').textContent=d.totals.poolsScanned;
+  $('s-trades').textContent=d.totals.tradesScanned.toLocaleString();
+  $('s-events').textContent=d.totals.events;
+  $('s-extracted').textContent=usd(d.totals.extractedUsd);
+  $('feed').innerHTML=d.events.length?d.events.slice(0,20).map(eventCard).join('')
+    :'<p class="mut">No suspected sandwiches in the current trending-pool window. That is a real result — try scanning a hot, low-liquidity pool above.</p>';
+  document.querySelector('#pools tbody').innerHTML=d.pools.map(p=>p.error
+    ?`<tr><td>${p.name||''}</td><td colspan="7" class="mut">${p.error}</td></tr>`
+    :`<tr><td><b>${p.name}</b><br><span class="mono mut">${short(p.address)}</span></td>
+      <td><span class="badge ${p.grade.grade}">${p.grade.grade}</span></td>
+      <td>${p.summary.eventCount} (${p.summary.highConfCount} high)</td>
+      <td>${p.summary.eventsPer100Buys.toFixed(1)}</td>
+      <td>${usd(p.summary.extractedUsd)}</td>
+      <td>${p.summary.extractedBps.toFixed(1)}</td>
+      <td>${usd(p.reserveUsd)}</td>
+      <td>${p.summary.tradeCount} trades / ${p.summary.spanMin.toFixed(0)}m</td></tr>`).join('');
+  document.querySelector('#attackers tbody').innerHTML=d.attackers.length?d.attackers.slice(0,10).map(a=>
+    `<tr><td class="mono"><a href="https://solscan.io/account/${a.wallet}" target="_blank" rel="noopener">${short(a.wallet)}</a></td>
+     <td>${a.events}</td><td>${usd(a.profitUsd)}</td><td>${usd(a.victimVolUsd)}</td></tr>`).join('')
+    :'<tr><td colspan="4" class="mut">None in current window</td></tr>';
+}
+load(); setInterval(load,60000);
+
+$('check').onclick=async()=>{
+  const addr=$('addr').value.trim(); if(!addr)return;
+  $('check-status').textContent='Scanning…';
+  const r=await fetch('/api/pool/'+encodeURIComponent(addr)); const d=await r.json();
+  $('check-status').textContent='';
+  $('check-result').innerHTML=d.error?`<p class="mut">${d.error}</p>`
+    :`<div class="card"><b>${d.name}</b> <span class="badge ${d.grade.grade}">${d.grade.grade}</span>
+      <span class="mut small">${d.grade.label} · ${d.summary.tradeCount} trades / ${d.summary.spanMin.toFixed(0)}m · reserve ${usd(d.reserveUsd)}</span>
+      <div style="margin-top:12px">${d.events.length?d.events.map(eventCard).join(''):'<p class="mut">No suspected sandwiches in scanned window.</p>'}</div></div>`;
+};
+$('est-btn').onclick=async()=>{
+  const q=new URLSearchParams({reserve:$('est-reserve').value,trade:$('est-trade').value});
+  const d=await (await fetch('/api/estimate?'+q)).json();
+  $('est-out').innerHTML=d.error?d.error:
+    `Price impact ≈ <b>${d.impactBps.toFixed(0)} bps</b> · MEV attractiveness <b>${d.verdict}</b> ·
+     suggested max slippage <b>${(d.suggestedMaxSlippageBps/100).toFixed(2)}%</b>`+
+     (d.splitInto>1?` · consider splitting into ~${d.splitInto} trades or using a private route.`:'');
+};
+</script>
+</body>
+</html>
