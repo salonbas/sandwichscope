@@ -86,23 +86,24 @@
     <p><b>Methodology.</b> An event = same wallet buys, ≥1 other wallet buys, then the first wallet sells
     85–115% of the base-token amount within 15 seconds. Confidence rises with tighter timing, smaller slot
     gap, and realized profit. This is a heuristic: fast scalping/arbitrage can look similar, so events are
-    labelled <i>suspected</i> and every tx is linked for verification. Victim overpay is estimated against the
-    frontrun fill price.</p>
+    labelled <i>suspected</i> and every tx is linked for verification. Victim overpay is estimated against the last trade price before the
+    frontrun.</p>
     <p>Data by CoinGecko API · Solana onchain DEX data · Built for Long Tail: CoinGecko API Hackathon on Solana (Trading &amp; Financial Markets).</p>
   </footer>
 </div>
-<script>
+<script type="module">
+import { esc } from '/escape.js';
 const $=id=>document.getElementById(id);
-const usd=n=>'$'+Number(n).toLocaleString(undefined,{maximumFractionDigits:2});
+const usd=n=>'$'+(Number.isFinite(Number(n))?Number(n):0).toLocaleString(undefined,{maximumFractionDigits:2});
 const short=a=>a.slice(0,6)+'…'+a.slice(-4);
-const txLink=h=>`<a class="mono" href="https://solscan.io/tx/${h}" target="_blank" rel="noopener">${short(h)}</a>`;
+const txLink=h=>`<a class="mono" href="https://solscan.io/tx/${encodeURIComponent(h)}" target="_blank" rel="noopener">${esc(short(String(h)))}</a>`;
 const ago=ts=>{const s=Math.max(0,Math.floor(Date.now()/1000-ts));return s<60?s+'s ago':Math.floor(s/60)+'m ago'};
 
 function eventCard(e){
   return `<div class="event">
     <div class="row" style="justify-content:space-between">
-      <b>${e.poolName||''}</b>
-      <span class="${e.confidence}">${e.confidence} confidence</span>
+      <b>${esc(e.poolName||'')}</b>
+      <span class="${esc(e.confidence)}">${esc(e.confidence)} confidence</span>
       <span class="mut small">${ago(e.startTs)} · ${e.dtSec}s · +${e.slotDiff} slots</span>
     </div>
     <div class="flow">
@@ -110,7 +111,7 @@ function eventCard(e){
       <span class="step">Victim buy${e.victimCount>1?'s':''} ×${e.victimCount} · ${usd(e.victimVolUsd)}<br>${e.victims.slice(0,2).map(v=>txLink(v.tx)).join(' ')}</span><span class="arrow">→</span>
       <span class="step">Backrun sell ${usd(e.attackerSellUsd)}<br>${txLink(e.sellTx)}</span>
     </div>
-    <div class="small">Attacker <span class="mono">${short(e.attacker)}</span> ·
+    <div class="small">Attacker <span class="mono">${esc(short(String(e.attacker)))}</span> ·
       profit <b style="color:${e.profitUsd>0?'var(--red)':'var(--mut)'}">${usd(e.profitUsd)}</b> ·
       est. victim overpay ${usd(e.victimOverpayUsd)}</div>
   </div>`;
@@ -118,7 +119,7 @@ function eventCard(e){
 
 async function load(){
   const r=await fetch('/api/scan'); const d=await r.json();
-  if(d.error){$('feed').innerHTML='<p class="mut">'+d.error+'</p>';return}
+  if(d.error){$('feed').innerHTML='<p class="mut">'+esc(d.error)+'</p>';return}
   $('meta').textContent=`Source: ${d.source} · scanned ${new Date(d.scannedAt).toLocaleTimeString()} · refreshes every 60s`;
   $('s-pools').textContent=d.totals.poolsScanned;
   $('s-trades').textContent=d.totals.tradesScanned.toLocaleString();
@@ -127,9 +128,9 @@ async function load(){
   $('feed').innerHTML=d.events.length?d.events.slice(0,20).map(eventCard).join('')
     :'<p class="mut">No suspected sandwiches in the current trending-pool window. That is a real result — try scanning a hot, low-liquidity pool above.</p>';
   document.querySelector('#pools tbody').innerHTML=d.pools.map(p=>p.error
-    ?`<tr><td>${p.name||''}</td><td colspan="7" class="mut">${p.error}</td></tr>`
-    :`<tr><td><b>${p.name}</b><br><span class="mono mut">${short(p.address)}</span></td>
-      <td><span class="badge ${p.grade.grade}">${p.grade.grade}</span></td>
+    ?`<tr><td>${esc(p.name||'')}</td><td colspan="7" class="mut">${esc(p.error)}</td></tr>`
+    :`<tr><td><b>${esc(p.name)}</b><br><span class="mono mut">${esc(short(String(p.address)))}</span></td>
+      <td><span class="badge ${esc(p.grade.grade)}">${esc(p.grade.grade)}</span></td>
       <td>${p.summary.eventCount} (${p.summary.highConfCount} high)</td>
       <td>${p.summary.eventsPer100Buys.toFixed(1)}</td>
       <td>${usd(p.summary.extractedUsd)}</td>
@@ -137,7 +138,7 @@ async function load(){
       <td>${usd(p.reserveUsd)}</td>
       <td>${p.summary.tradeCount} trades / ${p.summary.spanMin.toFixed(0)}m</td></tr>`).join('');
   document.querySelector('#attackers tbody').innerHTML=d.attackers.length?d.attackers.slice(0,10).map(a=>
-    `<tr><td class="mono"><a href="https://solscan.io/account/${a.wallet}" target="_blank" rel="noopener">${short(a.wallet)}</a></td>
+    `<tr><td class="mono"><a href="https://solscan.io/account/${encodeURIComponent(a.wallet)}" target="_blank" rel="noopener">${esc(short(String(a.wallet)))}</a></td>
      <td>${a.events}</td><td>${usd(a.profitUsd)}</td><td>${usd(a.victimVolUsd)}</td></tr>`).join('')
     :'<tr><td colspan="4" class="mut">None in current window</td></tr>';
 }
@@ -148,15 +149,15 @@ $('check').onclick=async()=>{
   $('check-status').textContent='Scanning…';
   const r=await fetch('/api/pool/'+encodeURIComponent(addr)); const d=await r.json();
   $('check-status').textContent='';
-  $('check-result').innerHTML=d.error?`<p class="mut">${d.error}</p>`
-    :`<div class="card"><b>${d.name}</b> <span class="badge ${d.grade.grade}">${d.grade.grade}</span>
-      <span class="mut small">${d.grade.label} · ${d.summary.tradeCount} trades / ${d.summary.spanMin.toFixed(0)}m · reserve ${usd(d.reserveUsd)}</span>
+  $('check-result').innerHTML=d.error?`<p class="mut">${esc(d.error)}</p>`
+    :`<div class="card"><b>${esc(d.name)}</b> <span class="badge ${esc(d.grade.grade)}">${esc(d.grade.grade)}</span>
+      <span class="mut small">${esc(d.grade.label)} · ${d.summary.tradeCount} trades / ${d.summary.spanMin.toFixed(0)}m · reserve ${usd(d.reserveUsd)}</span>
       <div style="margin-top:12px">${d.events.length?d.events.map(eventCard).join(''):'<p class="mut">No suspected sandwiches in scanned window.</p>'}</div></div>`;
 };
 $('est-btn').onclick=async()=>{
   const q=new URLSearchParams({reserve:$('est-reserve').value,trade:$('est-trade').value});
   const d=await (await fetch('/api/estimate?'+q)).json();
-  $('est-out').innerHTML=d.error?d.error:
+  $('est-out').innerHTML=d.error?esc(d.error):
     `Price impact ≈ <b>${d.impactBps.toFixed(0)} bps</b> · MEV attractiveness <b>${d.verdict}</b> ·
      suggested max slippage <b>${(d.suggestedMaxSlippageBps/100).toFixed(2)}%</b>`+
      (d.splitInto>1?` · consider splitting into ~${d.splitInto} trades or using a private route.`:'');

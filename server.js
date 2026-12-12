@@ -4,7 +4,11 @@
 // can run it with zero setup. The key never reaches the browser.
 import http from 'node:http';
 import { readFile } from 'node:fs/promises';
-import { extname, join } from 'node:path';
+import { extname, join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { loadEnv } from './lib/env.js';
+
+loadEnv(join(dirname(fileURLToPath(import.meta.url)), '.env'));
 import { normalizeTrade, detectSandwiches, summarizePool, toxicityGrade, preTradeEstimate } from './lib/detect.js';
 
 const PORT = process.env.PORT || 3000;
@@ -27,6 +31,7 @@ async function fetchJson(path, ttlMs = 45_000) {
   }
   if (!res.ok) throw new Error(`upstream ${res.status} for ${path}`);
   const data = await res.json();
+  if (cache.size >= 200) cache.delete(cache.keys().next().value); // simple cap, evict oldest
   cache.set(path, { at: Date.now(), data });
   return data;
 }
@@ -36,7 +41,7 @@ const poolAddr = id => id.replace(/^solana_/, '');
 async function scanPool(pool) {
   const addr = poolAddr(pool.id);
   const raw = await fetchJson(`/networks/solana/pools/${addr}/trades`);
-  const trades = (raw.data || []).map(normalizeTrade);
+  const trades = (raw.data || []).map(normalizeTrade).filter(Boolean);
   const events = detectSandwiches(trades);
   const summary = summarizePool(trades, events);
   const a = pool.attributes || {};
@@ -51,8 +56,14 @@ async function scanPool(pool) {
 }
 
 let scanCache = null;
+let scanPending = null;
 async function scanTrending(limit = KEY ? 10 : 6) {
   if (scanCache && Date.now() - scanCache.at < 60_000) return scanCache.data;
+  if (scanPending) return scanPending;   // dedupe concurrent scans
+  scanPending = doScanTrending(limit).finally(() => { scanPending = null; });
+  return scanPending;
+}
+async function doScanTrending(limit) {
   const d = await fetchJson('/networks/solana/trending_pools?page=1&include=base_token,dex');
   const pools = (d.data || []).slice(0, limit);
   const results = [];
@@ -120,7 +131,7 @@ const server = http.createServer(async (req, res) => {
     }
     const file = url.pathname === '/' ? 'index.html' : url.pathname.slice(1);
     if (file.includes('..')) return json(res, 400, { error: 'bad path' });
-    const body = await readFile(join(import.meta.dirname, 'public', file));
+    const body = await readFile(join(dirname(fileURLToPath(import.meta.url)), 'public', file));
     res.writeHead(200, { 'Content-Type': MIME[extname(file)] || 'application/octet-stream' });
     res.end(body);
   } catch (err) {

@@ -67,8 +67,8 @@ Honest limits, shown in the UI too:
   *suspected* and linked for verification.
 - Attacker profit = backrun sell USD − frontrun buy USD from trade data;
   it excludes priority fees / Jito tips, so true net profit is lower.
-- Victim overpay is an **estimate** against the frontrun fill price, a proxy
-  for the pre-attack price.
+- Victim overpay is an **estimate** against the last trade price before the
+  frontrun, a proxy for the pre-attack price.
 - Only the latest 300 trades per pool are scanned; quiet pools will
   (correctly) show zero events. Absence of evidence is reported as CLEAN for
   the scanned window only.
