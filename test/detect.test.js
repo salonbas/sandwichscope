@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { detectSandwiches, summarizePool, preTradeEstimate } from '../lib/detect.js';
+import { detectSandwiches, summarizePool, preTradeEstimate, toxicityGrade } from '../lib/detect.js';
 
 const T = (ts, slot, wallet, kind, baseAmt, price) => ({
   ts, slot, wallet, kind, baseAmt, price, volUsd: baseAmt * price, tx: `${wallet}-${ts}-${kind}`,
@@ -52,4 +52,19 @@ test('summary + pre-trade math sanity', () => {
   const est = preTradeEstimate({ reserveUsd: 100000, tradeUsd: 1000 });
   assert.ok(est.impactBps > 150 && est.impactBps < 250);
   assert.equal(est.verdict, 'MEDIUM');
+});
+
+test('toxicity grade counts event frequency, not just extraction size', () => {
+  const base = { extractedBps: 2, highConfCount: 1, profitableCount: 3, extractedUsd: 2.08 };
+  // BEAT/SOL live shape 2026-12-14 morning: 17 events, 13.3/100 buys, small bites.
+  assert.equal(toxicityGrade({ ...base, eventCount: 17, eventsPer100Buys: 13.3 }).grade, 'TOXIC');
+  // DOOMSDAY/SOL live shape 2026-12-14 evening: 11 events, 37.9/100 buys,
+  // but 0 profitable and $0 extracted — frequent pattern, not extraction.
+  assert.equal(toxicityGrade({ extractedBps: 0, highConfCount: 0, profitableCount: 0, extractedUsd: 0, eventCount: 11, eventsPer100Buys: 37.9 }).grade, 'RISKY');
+  assert.equal(toxicityGrade({ ...base, eventCount: 3, eventsPer100Buys: 4 }).grade, 'RISKY');
+  // Tiny-sample guard: 1 event in 5 buys is 20/100 but not TOXIC.
+  assert.equal(toxicityGrade({ ...base, eventCount: 1, eventsPer100Buys: 20 }).grade, 'WATCH');
+  assert.equal(toxicityGrade({ ...base, eventCount: 0, eventsPer100Buys: 0 }).grade, 'CLEAN');
+  // Pre-existing extraction-size path unchanged.
+  assert.equal(toxicityGrade({ extractedBps: 60, highConfCount: 0, eventCount: 1, eventsPer100Buys: 1 }).grade, 'TOXIC');
 });
