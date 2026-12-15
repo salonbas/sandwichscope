@@ -87,7 +87,10 @@ Zero dependencies. Node ≥ 18.
 
 ## Screenshots
 
-<!-- TODO before submission: 2-4 screenshots / GIFs -->
+![Live toxic-flow feed](docs/screenshots/01-feed.png)
+![Suspected sandwich events](docs/screenshots/02-events.png)
+![Pool toxicity and repeat extractors](docs/screenshots/03-toxicity.png)
+![Pre-trade MEV risk estimator](docs/screenshots/04-estimator.png)
 
 ## Built during the hackathon
 
