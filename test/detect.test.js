@@ -65,6 +65,8 @@ test('toxicity grade counts event frequency, not just extraction size', () => {
   // Tiny-sample guard: 1 event in 5 buys is 20/100 but not TOXIC.
   assert.equal(toxicityGrade({ ...base, eventCount: 1, eventsPer100Buys: 20 }).grade, 'WATCH');
   assert.equal(toxicityGrade({ ...base, eventCount: 0, eventsPer100Buys: 0 }).grade, 'CLEAN');
-  // Pre-existing extraction-size path unchanged.
-  assert.equal(toxicityGrade({ extractedBps: 60, highConfCount: 0, eventCount: 1, eventsPer100Buys: 1 }).grade, 'TOXIC');
+  // Extraction-size path needs a minimum sample (live 2026-12-16: 2 low-conf
+  // events, 560 bps on $902 volume graded TOXIC 'Frequent extraction').
+  assert.equal(toxicityGrade({ extractedBps: 560, highConfCount: 0, profitableCount: 2, extractedUsd: 50.5, eventCount: 2, eventsPer100Buys: 16.7 }).grade, 'RISKY');
+  assert.equal(toxicityGrade({ extractedBps: 60, highConfCount: 0, profitableCount: 3, extractedUsd: 60, eventCount: 3, eventsPer100Buys: 1 }).grade, 'TOXIC');
 });
